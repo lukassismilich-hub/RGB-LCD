@@ -415,13 +415,21 @@ def playlist_at(lcfg, t, span=None):
     if span is None:
         span = wave_span(lcfg)
     durs = [item_duration(e, span) for e in items]
+    # posun barev navazuje pres polozky: kazda polozka pootoci odstin o svou dobu x svuj posun,
+    # dalsi zacne tam, kde predchozi skoncila (polozka bez posunu ma puvodni barvy a odstin nemeni)
+    turns = [d * fx.hue_drift(e) / fx.HUE_DRIFT_S for d, e in zip(durs, items)]
     n = len(items)
-    x = max(0.0, t) % sum(durs)
+    total = sum(durs)
+    t = max(0.0, t)
+    x = t % total
+    base = math.floor(t / total) * sum(turns)
     i = 0
     while i < n - 1 and x >= durs[i]:
         x -= durs[i]
+        base += turns[i]
         i += 1
-    out = {"i": i, "eff": items[i], "t": x, "zbyva": durs[i] - x, "pocet": n}
+    out = {"i": i, "eff": items[i], "t": x, "zbyva": durs[i] - x, "pocet": n,
+           "hue": base + x * fx.hue_drift(items[i]) / fx.HUE_DRIFT_S}
     try:
         fade = max(0.0, min(MAX_FADE_S, float((lcfg.get("playlist") or {}).get("prolinani", 1.0))))
     except (TypeError, ValueError):
@@ -430,7 +438,8 @@ def playlist_at(lcfg, t, span=None):
     if n > 1 and fade > 0 and x < fade and t - x > 1e-6:     # ne u uplne prvni polozky po startu
         p = (i - 1) % n
         u = x / fade
-        out.update(prev=items[p], t_prev=durs[p] + x, k=u * u * (3 - 2 * u))
+        out.update(prev=items[p], t_prev=durs[p] + x, k=u * u * (3 - 2 * u),
+                   hue_prev=base + x * fx.hue_drift(items[p]) / fx.HUE_DRIFT_S)   # predchozi bezi dal od konce
     return out
 
 
@@ -551,10 +560,11 @@ def render(engine, lcfg, t, data=None, dt=1 / fx.FPS, orient=True, music=None, k
             out[key] = fx.apply_brightness(cols, k)
             continue
 
-        def one(eff, tt):
+        def one(eff, tt, hue=None):
             space = eff.get("typ") in fx.SPACE_FX                         # obraz pres celou skrin
             c = engine.frame(eff, tt, key, n, idx, len(tg), wave, custom, data, dt, offset=offsets.get(key, 0.0),
-                             span=span, slot=slots.get(key), pts=case_points(lcfg, key, n, eff) if space else None)
+                             span=span, slot=slots.get(key), pts=case_points(lcfg, key, n, eff) if space else None,
+                             hue=hue)
             if eff.get("typ") not in ("vlastni", "vypnuto"):              # vlastni barvy jsou uz po LED
                 if key in flip and not space:                            # poloha LED je dana skrini
                     c = fx.mirror(c)
@@ -564,9 +574,9 @@ def render(engine, lcfg, t, data=None, dt=1 / fx.FPS, orient=True, music=None, k
         if mix >= 1.0:
             cols = None
         elif pl and follows_playlist(lcfg, group):
-            cols = one(pl["eff"], pl["t"])
+            cols = one(pl["eff"], pl["t"], pl["hue"])
             if "k" in pl:                                  # prolnuti z predchozi polozky playlistu
-                old = one(pl["prev"], pl["t_prev"])
+                old = one(pl["prev"], pl["t_prev"], pl["hue_prev"])
                 cols = [fx._mix(a, b, pl["k"]) for a, b in zip(old, cols)]
         else:
             cols = one(effect_for(lcfg, group), t)

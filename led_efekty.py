@@ -434,20 +434,22 @@ class Engine:
         self.state = {}
 
     def frame(self, eff, t, key, n, fan_idx=0, fan_count=1, wave=False, custom=None, data=None, dt=1 / FPS,
-              offset=None, span=None, slot=None, pts=None):
+              offset=None, span=None, slot=None, pts=None, hue=None):
         """Barvy (r, g, b) 0-255 jako float pro n LED jednoho ventilatoru v case t.
         offset = posun faze pri vlne (0..1); jinak fan_idx / fan_count, kdyz je wave.
         span = nejvetsi posun faze ze vsech ventilatoru (sirka vlny, pro pauzu u dychani).
         slot = (poradi ventilatoru ve skrini, pocet pozic) pro stafetu - i bez vlny (led.relay_slots).
         pts = poloha kazde LED ve skrini (led.case_points) pro obraz pres celou skrin (SPACE_FX).
-        "posun_barev" = odstin se pomalu posouva, "jiskreni" = bile jiskry pres hotovy snimek."""
+        "posun_barev" = odstin se pomalu posouva, "jiskreni" = bile jiskry pres hotovy snimek.
+        hue = posun odstinu v otackach zvenku (playlist: navazuje pres polozky - led.playlist_at),
+        jinak t * posun / HUE_DRIFT_S."""
         if eff.get("typ") in SPACE_FX:
             out = self._scene(eff, t, key, n, pts)
         else:
             out = self._frame(eff, t, key, n, fan_idx, fan_count, wave, custom, data, dt, offset, span, slot)
         hd = hue_drift(eff)
         if hd and eff.get("typ") not in ("vypnuto", "vlastni"):
-            out = hue_rotate(out, t * hd / HUE_DRIFT_S)
+            out = hue_rotate(out, t * hd / HUE_DRIFT_S if hue is None else hue)
         g = glitter(eff)
         if g and n > 1 and eff.get("typ") != "vypnuto":
             st = self.state.setdefault(("jiskreni", key), [])

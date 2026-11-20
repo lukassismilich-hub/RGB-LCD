@@ -375,12 +375,16 @@ class Direct:
         return True
 
     def _host(self):
-        """Vypnout integrovanou pamet, kdyby se mezitim zapnula."""
+        """Vypnout integrovanou pamet, kdyby se mezitim zapnula. Vrati True, kdyz se rezim prepinal
+        (klavesnice se mezitim vratila do pameti - po odpojeni, uspani, restartu G HUB)."""
+        switched = False
         if self.k.onboard_mode() != MODE_HOST:
             self.k.set_onboard_mode(MODE_HOST)
             self.last = None                       # po prepnuti poslat barvy znovu
+            switched = True
             log.info("%s: integrovaná paměť vypnuta – podsvícení řídí aplikace.", NAME)
         self.checked = time.monotonic()
+        return switched
 
     def _gkey(self, kind, n):
         with self._g_lock:
@@ -440,8 +444,11 @@ class Direct:
                     if self.k.foreign():
                         self.ghub = True
                         raise GhubBusy(GHUB_BUSY)
-                    self._host()
-                    self._gkeys(force=True)
+                    # G-klavesy a kontrolky M znovu jen po navratu klavesnice do pameti: prikaz
+                    # softwaroveho ovladani G-klaves (0x8010) / kontrolek M (0x8020, 0x8030) G815
+                    # vynuluje drzene klavesy (posle "pusteno", drzeny Shift / Ctrl se prerusi a znovu
+                    # se neohlasi) - zmereno 20. 11. 2026; driv se posilaly kazdych CHECK_S s
+                    self._gkeys(force=self._host())
                 else:
                     self._gkeys()
                 if self._g_on:

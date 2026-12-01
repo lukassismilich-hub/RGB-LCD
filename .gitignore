@@ -25,3 +25,4 @@ klavesnice_m.json
 
 # osobni nastaveni Claude Code (hooky s cestou C:/RGB-LCD)
 .claude/settings.local.json
+.claude/hooks/.pripomenuto

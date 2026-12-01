@@ -119,7 +119,12 @@ Uživatel preferuje softwarové řešení, žádné hardwarové úpravy.
 
 ## Pracovní postup
 - Podrobnosti k jednotlivým částem jsou ve skills v `.claude/skills/` (načítají se podle potřeby): `kraken-lcd`, `hudba-spotify`, `led-ventilatory`, `klavesnice-g815`, `alphacool`. Před prací na části si příslušný skill načti; po změně aktualizuj jeho SKILL.md, ne tento soubor.
-- Hooky v `.claude/settings.local.json` (jen u autora, mimo git): po úpravě .py kontrola syntaxe (`.claude/hooks/kontrola_syntaxe.py`), před příkazem pojistka – zabití Pythonu zakázáno, liquidctl `set` / `initialize` a ruční testy `kraken.py` / `grafika.py` / `klavesnice_pamet.py` s argumenty se ptají (`.claude/hooks/pojistka_chlazeni.py`).
+- Hooky v `.claude/settings.local.json` (jen u autora, mimo git; skripty v `.claude/hooks/`):
+  - `kontrola_syntaxe.py` – po úpravě .py kontrola syntaxe,
+  - `pojistka_chlazeni.py` – před příkazem: zabití Pythonu zakázáno; liquidctl `set` / `initialize`, ruční testy `kraken.py` / `grafika.py` / `klavesnice_pamet.py` s argumenty, zápis / mazání `config.json` a git příkazy, které zahodí neuložené změny (stash, reset --hard, checkout ., clean), se ptají,
+  - `ochrana_nastaveni.py` – úprava `config.json`, `config.zaloha.json`, `klavesnice_m.json` se ptá,
+  - `pripominka_restartu.py` – na konci práce, když aplikace na pozadí běží se starší verzí kódu, to Claude uživateli jednou řekne (soubor `.pripomenuto`).
+- Agenti v `.claude/agents/`: `hw-bezpecnost` – před commitem změn v chlazení, LED, grafice, klávesnici nebo hlavní smyčce ho spusť (kontrola diffu proti pravidlům bezpečnosti); `cteni-logu` – když uživatel hlásí, že se něco stalo, projde `rgb_lcd.log*` a vrátí shrnutí.
 - Pozor: běžící aplikace se starým kódem nový typ efektu nezná a ventilátory by zhasly – po uložení nového efektu je nutné „Restartovat aplikaci“ (okno starou verzi kódu hlásí).
 - Před většími změnami udělej git commit.
 - Běžící aplikace drží USB zařízení – před testy přes liquidctl ji ukonči.

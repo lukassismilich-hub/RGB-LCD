@@ -6,6 +6,8 @@
 - liquidctl s prikazem set / initialize, rucni testy kraken.py a grafika.py
   s argumenty = zeptat se uzivatele (CLAUDE.md: pred kazdym testem chlazeni
   se zeptat, na grafiku nic podle odhadu).
+- Zapis / mazani config.json (nastaveni uzivatele) prikazem a git prikazy, ktere
+  zahodi neulozene zmeny (stash, reset --hard, checkout ., clean) = zeptat se.
 
 Vysledek se vraci jako JSON (permissionDecision deny / ask), jinak nic.
 """
@@ -17,6 +19,13 @@ KILL = re.compile(r"\b(taskkill|stop-process|kill|pkill|killall|spps)\b", re.I)
 PYTHON = re.compile(r"python|pythonw|\bpy(\.exe)?\b|rgb_lcd|nastaveni", re.I)
 LIQUIDCTL = re.compile(r"\bliquidctl\b[^\n|;&]*\b(set|initialize)\b", re.I)
 HW_TEST = re.compile(r"\b(kraken|grafika|klavesnice_pamet)\.py\s+\S", re.I)
+# nastaveni uzivatele: zapis / mazani / vraceni gitem
+SETTINGS = re.compile(r"config(\.zaloha)?\.json|klavesnice_m\.json", re.I)
+WRITE = re.compile(r">|\b(set-content|add-content|out-file|copy-item|move-item|remove-item|"
+                   r"cp|mv|rm|del|copy|move|ren|sed\s+-i|tee)\b|json\.dump|\.write\(|"
+                   r"\bgit\s+(checkout|restore|rm|mv)\b", re.I)
+GIT_DISCARD = re.compile(r"\bgit\s+(stash|clean|reset\s+--hard|checkout\s+(--\s+)?\.(\s|$)|"
+                         r"restore\s+(--\S+\s+)*\.(\s|$)|checkout\s+-f)", re.I)
 
 
 def decide(cmd):
@@ -30,6 +39,12 @@ def decide(cmd):
         return ("ask",
                 "Ukonceni procesu - kdyby slo o aplikaci RGB-LCD, "
                 "nestihne nahrat zalohu chlazeni.")
+    if GIT_DISCARD.search(cmd):
+        return ("ask", "Prikaz git muze zahodit neulozene zmeny vcetne nastaveni uzivatele "
+                       "(config.json) - jen s jeho souhlasem.")
+    if SETTINGS.search(cmd) and WRITE.search(cmd):
+        return ("ask", "Prikaz zapisuje / maze nastaveni uzivatele (config.json) - "
+                       "jen s jeho souhlasem.")
     for part in re.split(r"[;\n|&]+", cmd):
         if LIQUIDCTL.search(part):
             return ("ask", "Prikaz liquidctl meni nastaveni Krakenu / LED - "

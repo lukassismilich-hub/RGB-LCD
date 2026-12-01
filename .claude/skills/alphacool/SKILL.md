@@ -1,6 +1,6 @@
 ---
 name: alphacool
-description: Podrobnosti o monochromatickém displeji Alphacool 240×128 v projektu RGB-LCD: alphacool.py (ovladač, WinUSB), prvky.py, prvky_scifi.py, prvky_starwars.py (prvky a hotové obrazovky), mono.py, editor_alphacool.py, obrázky a loga, pixelová písma ve fonts/. Načti před prací na Alphacoolu.
+description: "Podrobnosti o monochromatickém displeji Alphacool 240×128 v projektu RGB-LCD: alphacool.py (ovladač, WinUSB), prvky.py, prvky_scifi.py, prvky_starwars.py (prvky a hotové obrazovky), mono.py, editor_alphacool.py, obrázky a loga, pixelová písma ve fonts/. Načti před prací na Alphacoolu."
 user-invocable: false
 ---
 

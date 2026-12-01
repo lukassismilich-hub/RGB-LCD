@@ -1,6 +1,6 @@
 ---
 name: led-ventilatory
-description: Podrobnosti o řízení LED v projektu RGB-LCD: led.py (vlákno LedWorker, NZXT super-fixed, ARGB D_LED1/D_LED2, uspání a vypnutí PC, vlna, natočení, test natočení), grafika.py (LED RTX 5070), led_efekty.py (všechny efekty ventilátorů, palety, obraz přes skříň, posun barev), playlist efektů a stránka LED v okně (editor_led.py). Načti před prací na LED ventilátorů, grafiky nebo jejich efektech.
+description: "Podrobnosti o řízení LED v projektu RGB-LCD: led.py (vlákno LedWorker, NZXT super-fixed, ARGB D_LED1/D_LED2, uspání a vypnutí PC, vlna, natočení, test natočení), grafika.py (LED RTX 5070), led_efekty.py (všechny efekty ventilátorů, palety, obraz přes skříň, posun barev), playlist efektů a stránka LED v okně (editor_led.py). Načti před prací na LED ventilátorů, grafiky nebo jejich efektech."
 user-invocable: false
 ---
 

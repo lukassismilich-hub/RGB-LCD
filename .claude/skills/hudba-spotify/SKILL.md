@@ -1,6 +1,6 @@
 ---
 name: hudba-spotify
-description: Podrobnosti o hudbě ze Spotify v projektu RGB-LCD: hudba.py (přehrávač přes GSMTC, paleta z obalu, Analyzer – údery po nástrojích, tempo a rytmická mřížka, energie, stavba napětí, drop), zvuk_procesu.py (process loopback jen Spotify), hudba_lcd.py (obrazovka Právě hraje), LED vizualizér a všechny styly hudby ventilátorů. Načti před prací na čemkoli s hudbou.
+description: "Podrobnosti o hudbě ze Spotify v projektu RGB-LCD: hudba.py (přehrávač přes GSMTC, paleta z obalu, Analyzer – údery po nástrojích, tempo a rytmická mřížka, energie, stavba napětí, drop), zvuk_procesu.py (process loopback jen Spotify), hudba_lcd.py (obrazovka Právě hraje), LED vizualizér a všechny styly hudby ventilátorů. Načti před prací na čemkoli s hudbou."
 user-invocable: false
 ---
 

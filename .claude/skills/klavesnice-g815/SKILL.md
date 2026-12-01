@@ -1,6 +1,6 @@
 ---
 name: klavesnice-g815
-description: Podrobnosti o klávesnici Logitech G815 v projektu RGB-LCD: protokol HID++ 2.0 (podsvícení 0x8081, integrovaná paměť 0x8100, G-klávesy 0x8010, kontrolky M), profily v paměti, M1–M3 a předvolby, efekty klávesnice, části klávesnice, reakce na stisk, efekt hlasitosti, psaní a spořič. Načti před prací na klavesnice*.py, klavesy_g.py, klavesy_stisk.py, hlasitost.py, editor_klavesnice.py nebo na čemkoli s klávesnicí.
+description: "Podrobnosti o klávesnici Logitech G815 v projektu RGB-LCD: protokol HID++ 2.0 (podsvícení 0x8081, integrovaná paměť 0x8100, G-klávesy 0x8010, kontrolky M), profily v paměti, M1–M3 a předvolby, efekty klávesnice, části klávesnice, reakce na stisk, efekt hlasitosti, psaní a spořič. Načti před prací na klavesnice*.py, klavesy_g.py, klavesy_stisk.py, hlasitost.py, editor_klavesnice.py nebo na čemkoli s klávesnicí."
 user-invocable: false
 ---
 

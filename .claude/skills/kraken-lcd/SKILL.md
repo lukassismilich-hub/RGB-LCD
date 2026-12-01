@@ -1,6 +1,6 @@
 ---
 name: kraken-lcd
-description: Podrobnosti o obrazovkách LCD Krakenu v projektu RGB-LCD: screens.py (typy obrazovek, čtvercové obrazovky z Claude Design, obrázky), volné rozvržení kraken_prvky.py + editor_kraken.py (prvky, šablony), plastický 3D vzhled a jeho pomůcky, ikona spuštěného programu (program_ikona.py). Načti před prací na obrazovkách Krakenu.
+description: "Podrobnosti o obrazovkách LCD Krakenu v projektu RGB-LCD: screens.py (typy obrazovek, čtvercové obrazovky z Claude Design, obrázky), volné rozvržení kraken_prvky.py + editor_kraken.py (prvky, šablony), plastický 3D vzhled a jeho pomůcky, ikona spuštěného programu (program_ikona.py). Načti před prací na obrazovkách Krakenu."
 user-invocable: false
 ---
 

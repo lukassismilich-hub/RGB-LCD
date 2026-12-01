@@ -64,6 +64,9 @@ FUSION_SPEEDS = {"slowest": "nejpomaleji", "slower": "pomaleji", "normal": "norm
 ARGB_HEADERS = {"D_LED1": ("led6", 0x58, 0x01), "D_LED2": ("led7", 0x59, 0x02)}
 ARGB_ZONES = {v[0] for v in ARGB_HEADERS.values()}
 ARGB_MAX_LEDS = 32
+# barva "grafika" (pasek karty + zony desky "jako grafika") nejvys 15x za s, karta i zona spolu: zapis do karty
+# (I2C pres NvAPI) stoji ~2,6 ms procesoru (ovladac aktivne ceka), zona 3 pakety po ~3 ms (mereno 1. 12. 2026)
+GRAFIKA_MIN_S = 1 / 15
 ARGB_FAN_LEDS = 14           # vychozi pocet LED ventilatoru na desce (8. 11. 2026 - LED 15 a 16 nesviti, drive 16)
 KEYBOARD = True              # klavesnice G815 (False = skryta v okne i ve vlakne)
 EXTRAS = ("grafika", "klavesnice")   # cile s jednou "LED" mimo ventilatory (bez natoceni)
@@ -723,6 +726,18 @@ def _argb_strip(dev, cmd, colors, order):
         sent += len(chunk) * 3
 
 
+def _nzxt_leds(drv, cid, colors, full):
+    """Barvy po LED na kanal NZXT 2023 RGB Controlleru - stejne bajty jako liquidctl
+    set_color(kanal, "super-fixed"): paket 0x22 0x10 = LED 1-20, 0x22 0x11 = LED 21-40, 0x22 0xA0 = pouzit.
+    Druhy paket (F140 ma 8 LED, sam nuly) jen pri full - za snimek 2 zapisy misto 3 (jako OpenRGB)."""
+    import itertools
+    leds = list(itertools.chain(*([g, r, b] for r, g, b in colors[:40]))) + [0, 0, 0] * (40 - min(40, len(colors)))
+    drv._write([0x22, 0x10, cid, 0x00] + leds[0:60])
+    if full:
+        drv._write([0x22, 0x11, cid, 0x00] + leds[60:])
+    drv._write([0x22, 0xa0, cid, 0x00, 0x01, 0x00, 0x00, 0x08, 0x00, 0x00, 0x80, 0x00, 0x32, 0x00, 0x00, 0x01])
+
+
 def _zone_fixed(dev, zone, rgb):
     """Cela zona desky (male LED, 12V RGB) jednou barvou - stejny paket jako liquidctl
     set_color(zone, "fixed"): registr 0x20+n s maskou zony, barva v poradi B G R, jas 90,
@@ -773,6 +788,7 @@ class Session:
         self.orders = {k: (1, 0, 2) for k in ARGB_HEADERS}
         self.errors = {}                          # radic -> chyba
         self.last = {}
+        self.gp_rgb, self.gp_at = None, 0.0       # posledni poslana barva "grafika" (karta + zony) a kdy
         self.retry_missing(lcfg)
         self.setup_keyboard(lcfg)
         self.setup_gpu(lcfg)
@@ -797,6 +813,7 @@ class Session:
             if self.gpu.start():
                 self.errors.pop("grafika", None)
                 self.last.pop("grafika", None)
+                self.gp_rgb = None
         except Exception as e:
             self.errors["grafika"] = str(e)
 
@@ -883,6 +900,7 @@ class Session:
                     self.errors["fusion"] = str(e)
         if added:
             self.last = {}                        # novemu radici poslat cely snimek
+            self.gp_rgb = None
         return added
 
     @staticmethod
@@ -923,6 +941,7 @@ class Session:
         """Ostatni zony desky (male LED, 12V RGB) - jedna barva / efekt cipu."""
         self.sync_zones = gpu_zones(lcfg)          # "jako grafika" - barvu posila send() po snimcich
         self.last.pop("grafika", None)
+        self.gp_rgb = None
         if self.fusion is None:
             return
         for name, z in sorted(lcfg.get("fusion", {}).items()):
@@ -938,15 +957,21 @@ class Session:
         self.fdev.send_feature_report([0xCC, 0x32, 0x03] + [0] * 61)       # liquidctl mohl masku zmenit
     def send(self, frame, force=False):
         """Poslat jen to, co se zmenilo (force = vse). Chyba jednoho radice nezastavi druhy."""
+        gp, now = frame.get("grafika"), time.monotonic()    # karta a zony "jako grafika": nejvys GRAFIKA_MIN_S,
+        gp_go = bool(gp) and (force or (list(gp[0]) != self.gp_rgb     # posledni zmena dojde v dalsim snimku
+                                        and now - self.gp_at >= GRAFIKA_MIN_S))
+        if gp_go:
+            self.gp_rgb, self.gp_at = list(gp[0]), now
         f1, f2 = frame.get("f140_1"), frame.get("f140_2")
         if self.nzxt is not None and f1 is not None:
             if force or f1 != self.last.get("f140_1") or f2 != self.last.get("f140_2"):
                 try:
+                    ch = self.nzxt._color_channels
                     if f1 == f2:
-                        self.nzxt.set_color("sync", "super-fixed", f1)
+                        _nzxt_leds(self.nzxt, ch["sync"], f1, force)
                     else:
-                        self.nzxt.set_color("led1", "super-fixed", f1)
-                        self.nzxt.set_color("led2", "super-fixed", f2)
+                        _nzxt_leds(self.nzxt, ch["led1"], f1, force)
+                        _nzxt_leds(self.nzxt, ch["led2"], f2, force)
                 except Exception as e:
                     self._fail("nzxt", e)
         if self.fdev is not None:
@@ -957,11 +982,12 @@ class Session:
                         if force:
                             _argb_strip(self.fdev, cmd, [[0, 0, 0]] * ARGB_MAX_LEDS, self.orders[name])
                         continue
-                    if force or cols != self.last.get(name):
+                    if force:                                             # i nepouzite LED za koncem zhasnout
                         pad = [[0, 0, 0]] * (ARGB_MAX_LEDS - len(cols))
                         _argb_strip(self.fdev, cmd, cols + pad, self.orders[name])
-                gp = frame.get("grafika")                                 # zony "jako grafika"
-                if gp and self.sync_zones and (force or gp != self.last.get("grafika")):
+                    elif cols != self.last.get(name):                     # jen pouzite LED (14 = 1 paket)
+                        _argb_strip(self.fdev, cmd, cols, self.orders[name])
+                if gp_go and self.sync_zones:                             # zony "jako grafika"
                     for zone in self.sync_zones:
                         _zone_fixed(self.fdev, zone, gp[0])
             except Exception as e:
@@ -975,8 +1001,7 @@ class Session:
                     self.kbd.keys(dict(zip(kbfx.ZONES, kb)), force)
             except Exception as e:
                 self._fail("klavesnice", e)
-        gp = frame.get("grafika")
-        if self.gpu is not None and self.gpu.ok and gp:
+        if self.gpu is not None and self.gpu.ok and gp_go:
             try:
                 self.gpu.color(gp[0], force)
             except Exception as e:

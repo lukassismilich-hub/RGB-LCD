@@ -742,11 +742,13 @@ class PreviewReader:
                 new, until = req["led"], float(req["do"])
                 pl_start = req.get("playlist_od")
                 pl_start = None if pl_start is None else float(pl_start)
-                if not isinstance(new, dict):
+                if not isinstance(new, dict) or not math.isfinite(until):
                     raise ValueError("led")
+                if pl_start is not None and not (math.isfinite(pl_start) and abs(time.time() - pl_start) < 1e7):
+                    pl_start = None                            # nesmysl: playlist podle vlastniho casu
             except OSError:                                    # okno zrovna zapisuje - priste znovu
                 return self.cfg if time.time() < self.until else None
-            except (ValueError, TypeError, KeyError):          # poskozeny soubor: nahled neplati
+            except (ValueError, TypeError, KeyError, ArithmeticError):   # poskozeny soubor: nahled neplati
                 self.key, self.cfg, self.pl_start = key, None, None
                 return None
             self.key, self.until, self.pl_start = key, until, pl_start

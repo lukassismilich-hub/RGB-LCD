@@ -22,3 +22,6 @@ sady_klavesnice.json
 klavesnice_m.json
 # zaznam USB (usb_zaznam_start.bat)
 *.etl
+
+# osobni nastaveni Claude Code (hooky s cestou C:/RGB-LCD)
+.claude/settings.local.json

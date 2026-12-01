@@ -68,10 +68,10 @@ Další:
 
 ![LED ventilátorů](docs/okno_led.png)
 
-- Efekty počítá aplikace (~30 snímků/s) a posílá barvu každé LED zvlášť – stejně vypadají
+- Efekty počítá aplikace (30 snímků/s, při hudbě až ~42) a posílá barvu každé LED zvlášť – stejně vypadají
   na ventilátorech NZXT, na ventilátorech připojených do desky Gigabyte i na pásku
   grafické karty.
-- 57 efektů: duha, dýchání, kometa, oheň, polární záře, plazma, vodopád, bouřka,
+- 56 efektů: duha, dýchání, kometa, oheň, polární záře, plazma, vodopád, bouřka,
   ohňostroj, štafeta přes celou skříň, kolo štěstí, přesýpací hodiny, barva podle teploty,
   hladina podle hodnoty senzoru… a **obraz přes celou skříň** podle rozmístění
   ventilátorů (lávová lampa, obloha se dnem a nocí, plamen od grafiky ke stropu, déšť
@@ -83,6 +83,8 @@ Další:
 - **Playlist efektů** – efekty se střídají dokola s prolínáním.
 - Při uspání a vypnutí PC LED zhasnou (deska jinak drží poslední snímek).
 - Živý náhled přímo v okně, i jako pohled na skříň z boku.
+- **Náhled naživo** – neuložené změny na stránce LED (efekt, playlist, hudba) se hned ukážou na skutečných
+  ventilátorech; po vypnutí náhledu se vrátí uložené nastavení.
 
 ### Hudba ze Spotify – LED do rytmu
 
@@ -91,12 +93,14 @@ Další:
 - Aplikace zachytává **jen zvuk Spotify** (ne hry, Discord ani upozornění) a rozebírá ho
   ~47× za sekundu: basy, středy, výšky, 16 pásem, údery kopáku, virblu a hi-hatu, tempo
   a doby v taktu, stavba napětí a drop.
-- 33 stylů vizualizéru – pulzy, spektrum po skříni, komety, plameny z basů, metronom,
-  rytmický vzorec (kruh = takt, údery bicích na něm zůstávají), stoupání k dropu…
+- 38 stylů vizualizéru – pulzy, spektrum po skříni, komety, plameny z basů, metronom,
+  rytmický vzorec (kruh = takt, údery bicích na něm zůstávají), stoupání k dropu,
+  sudá / lichá doba, ozvěna do tempa, převody do taktu, ping-pong přes skříň…
   a prostorové styly podle rozmístění ventilátorů (hladina stoupající skříní, fontána
   z grafiky, rázová vlna, déšť z činelů, stereo do stran, bicí po skříni, obal alba).
-- Barvy z obalu alba právě hrané skladby (nebo vlastní paleta), styl může být náhodný
-  s každou skladbou, zpoždění světel kvůli Bluetooth sluchátkům.
+- Barvy z obalu alba právě hrané skladby (nebo vlastní paleta), pomalý posun barev,
+  styl může být náhodný s každou skladbou, zpoždění světel kvůli Bluetooth sluchátkům.
+- Při změně skladby nové barvy setřou ty staré pruhem zepředu dozadu skříně.
 - Na LCD Krakenu se na začátku skladby ukáže obal, název a interpret.
 
 ### Klávesnice Logitech G815 – podsvícení po klávesách
@@ -196,6 +200,20 @@ procesu ve Správci úloh přeskočí nahrání záložních křivek chlazení.
 Jiné nebo další ventilátory, jiný počet LED, jiné rozmístění ve skříni, vypnutí částí,
 které nemáš (Alphacool, klávesnice, grafika, Spotify), a co dělat s jiným hardwarem:
 **[docs/UPRAVY.md](docs/UPRAVY.md)**.
+
+## Práce s Claude Code
+
+Projekt se vyvíjí s [Claude Code](https://claude.com/claude-code) a repozitář obsahuje jeho
+nastavení – kdo projekt otevře v Claude Code, dostane ho automaticky:
+
+- `CLAUDE.md` – přehled projektu, vyřešené problémy a pravidla bezpečnosti chlazení
+  (první sekce říká, jak postupovat na jiném počítači než autorově),
+- `.claude/skills/` – podrobnosti k jednotlivým částem (LCD Krakenu, LED, hudba,
+  klávesnice, Alphacool), načítají se podle potřeby,
+- `.claude/agents/` – kontrola bezpečnosti změn hardwaru před commitem a čtení logu,
+- `.claude/hooks/` – skripty kontroly syntaxe a pojistek (např. dotaz před ručním
+  testem chlazení). Hooky se zapínají v `.claude/settings.local.json`, který v repozitáři
+  není – kdo je chce, musí si je zapnout sám.
 
 ## Obrázky a loga
 

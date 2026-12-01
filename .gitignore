@@ -18,6 +18,7 @@ obrazky/
 *.bundle
 
 led_test.json
+led_nahled.json
 sady_klavesnice.json
 klavesnice_m.json
 # zaznam USB (usb_zaznam_start.bat)

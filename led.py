@@ -95,6 +95,11 @@ TEST_TURN_S = 8.0                            # obihani: jedna otacka za 8 s (F14
 TEST_COLORS = {"f140_1": (255, 0, 0), "f140_2": (0, 255, 0), "D_LED1": (0, 80, 255), "D_LED2": (255, 200, 0)}
 TEST_MODES = {"dole": "spodek", "obiha": "obíhá", "predek": "F140 předek"}
 
+# nahled nazivo z okna nastaveni: okno posila cele (i neulozene) config["led"] a obnovuje ho kazde 3 s;
+# vlakno LED ho pouzije misto ulozeneho, dokud plati (po zavreni okna nejpozdeji za PREVIEW_TIMEOUT_S zpet)
+PREVIEW_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "led_nahled.json")
+PREVIEW_TIMEOUT_S = 20
+
 
 def bottom_pos(n):
     """Pozice efektu (0..n-1), kterou efekty berou jako spodek ventilatoru (led_efekty.bottom_led)."""
@@ -689,6 +694,58 @@ def read_test():
     return None
 
 
+# ----------------------------------------------------------------- nahled z okna (bez ulozeni)
+
+def request_preview(lcfg):
+    """Nahled nazivo: bezici aplikace pouzije toto (i neulozene) nastaveni LED misto ulozeneho.
+    Okno ho obnovuje, jinak po PREVIEW_TIMEOUT_S skonci."""
+    tmp = PREVIEW_FILE + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump({"do": time.time() + PREVIEW_TIMEOUT_S, "led": lcfg}, f)
+    os.replace(tmp, PREVIEW_FILE)
+
+
+def stop_preview():
+    try:
+        os.remove(PREVIEW_FILE)
+    except OSError:
+        pass
+
+
+class PreviewReader:
+    """Platne nastaveni nahledu z okna, nebo None. Soubor se cte znovu jen po zmene (cas, velikost);
+    dokud se nastaveni nezmeni, vraci stale stejny objekt (vlakno pak nic neprepocitava)."""
+
+    def __init__(self):
+        self.key, self.cfg, self.until = None, None, 0.0
+
+    def read(self):
+        try:
+            st = os.stat(PREVIEW_FILE)
+        except OSError:
+            self.key, self.cfg = None, None
+            return None
+        key = (st.st_mtime_ns, st.st_size)
+        if key != self.key:
+            try:
+                with open(PREVIEW_FILE, encoding="utf-8") as f:
+                    req = json.load(f)
+                new, until = req["led"], float(req["do"])
+                if not isinstance(new, dict):
+                    raise ValueError("led")
+            except OSError:                                    # okno zrovna zapisuje - priste znovu
+                return self.cfg if time.time() < self.until else None
+            except (ValueError, TypeError, KeyError):          # poskozeny soubor: nahled neplati
+                self.key, self.cfg = key, None
+                return None
+            self.key, self.until = key, until
+            if new != self.cfg:
+                self.cfg = new
+        if self.cfg is not None and time.time() < self.until:
+            return self.cfg
+        return None
+
+
 # ----------------------------------------------------------------- hardware
 
 def argb_order(report):
@@ -1047,6 +1104,7 @@ class LedWorker(threading.Thread):
         self.vol = hlasitost.Overlay()       # ukazatel hlasitosti na klavesnici (kdy ukazat)
         self.volume = None                   # hlasitost Windows (hlasitost.Volume, otevre se pri prvnim pouziti)
         self.state = {"stav": "čeká"}
+        self.music_led = None                # nastaveni hudby LED, ktere vlakno prave pouziva (i z nahledu)
 
     def update(self, lcfg, data=None):
         with self._lock:
@@ -1116,10 +1174,19 @@ class LedWorker(threading.Thread):
         test_mode, test_t0 = None, 0.0           # bezici test natoceni (rezim) a jeho zacatek
         hook_on = False                          # sleduji se stisky klaves (reakce klavesnice)
         base_ref, base_key = None, None          # nastaveni z okna - po zmene konci predvolba / sada (klavesy_g)
+        preview, preview_on = PreviewReader(), False     # nahled nazivo z okna (neulozene nastaveni)
         last_wall, last_force, prev, last_retry = time.time(), 0.0, time.monotonic(), time.monotonic()
         while not self._quit.is_set():
             with self._lock:
                 lcfg, data = self._cfg, self._data
+            pv = preview.read() if lcfg is not None else None
+            if (pv is not None) != preview_on:
+                preview_on = pv is not None
+                log.info("LED: náhled z okna nastavení (bez uložení) %s.", "zapnut" if preview_on else "skončil")
+            if pv is not None:
+                lcfg = pv
+            if lcfg is not None:
+                self.music_led = lcfg.get("hudba")
             if lcfg is None or not lcfg.get("zapnuto", True):
                 if session:
                     # rizeni LED vypnuto: klidny stav (vlastni barvy), at nezustane zamrzly snimek
@@ -1132,7 +1199,7 @@ class LedWorker(threading.Thread):
                     log.info("LED: řízení vypnuto – ventilátory mají vlastní barvy LED.")
                 hook_on = self._keyboard_hook(engine, False, hook_on)
                 if lcfg is not None:
-                    self._set_state({"stav": "vypnuto"})
+                    self._set_state({"stav": "vypnuto", "nahled": True} if preview_on else {"stav": "vypnuto"})
                 self._wake.wait(1.0)
                 self._wake.clear()
                 continue
@@ -1283,6 +1350,8 @@ class LedWorker(threading.Thread):
                 st = {"stav": "běží", "chyby": session.error_text()} if session.errors else {"stav": "běží"}
                 if test_mode is not None:
                     st["test"] = test_mode
+                if preview_on:
+                    st["nahled"] = True
                 pl = playlist_at(lcfg, now - t0)
                 if pl:                                   # co prave hraje (okno nastaveni)
                     st["playlist"] = {"i": pl["i"], "pocet": pl["pocet"], "typ": pl["eff"].get("typ"),
@@ -1320,12 +1389,17 @@ class LedWorker(threading.Thread):
                   or kbfx.engine_for(engine).saver_state()[1]):
                 self._quit.wait(max(0.0, 1 / fx.FPS - (time.monotonic() - now)))
             else:
-                # usnula klavesnice (sporic): pohyb mysi nehlasi nic - zjistovat 10x za s, at se hned probudi
-                self._wake.wait(0.1 if kbfx.engine_for(engine).saver_state()[0] else 1.0)
+                # usnula klavesnice (sporic): pohyb mysi nehlasi nic - zjistovat 10x za s, at se hned probudi;
+                # nahled z okna: zmenu ukazat hned (posila se jen to, co se zmenilo)
+                self._wake.wait(0.1 if preview_on or kbfx.engine_for(engine).saver_state()[0] else 1.0)
                 self._wake.clear()
         self._keyboard_hook(engine, False, hook_on)
         # konec aplikace: klidny staticky stav (vlastni barvy LED s nastavenym jasem);
-        # pri vypnuti PC zhasnout - deska drzi ARGB pod napetim i ve vypnutem PC
+        # pri vypnuti PC zhasnout - deska drzi ARGB pod napetim i ve vypnutem PC;
+        # klidny stav podle ulozeneho nastaveni, ne podle nahledu z okna
+        with self._lock:
+            if self._cfg is not None:
+                lcfg = self._cfg
         if session:
             try:
                 session.send(render(engine, _still(lcfg, "vypnuto" if self._shutdown else "vlastni"), 0.0),

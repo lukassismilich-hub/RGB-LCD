@@ -284,6 +284,7 @@ def main():
     watcher.start()
     music = hudba.Music()                # Spotify: obrazovka Prave hraje a hudebni vizualizer LED
     music.update(cfg.get("hudba"), cfg["led"].get("hudba"))
+    music_led = cfg["led"].get("hudba")  # nastaveni hudby LED v analyze (i z nahledu v okne - leds.music_led)
     music.start()
     leds.music = music
 
@@ -312,7 +313,8 @@ def main():
                     if cfg["jas"] != old_jas:
                         kraken.set_brightness(cfg["jas"])
                     watcher.update(cfg.get("ikona_programu"))
-                    music.update(cfg.get("hudba"), cfg["led"].get("hudba"))
+                    music_led = cfg["led"].get("hudba")
+                    music.update(cfg.get("hudba"), music_led)
                     log.info("Nastaveni nacteno znovu.")
 
                 data = collect(kraken)
@@ -320,6 +322,12 @@ def main():
                 hist = update_history(history, cfg, data)
                 alpha.update(cfg["alphacool"], data, hist, cfg["obnova_s"])
                 leds.update(cfg["led"], data)
+                if leds.music_led is not None and leds.music_led != music_led:   # nahled z okna (bez ulozeni)
+                    music_led = leds.music_led
+                    try:                         # chyba hudby nesmi vypadat jako chyba Krakenu (chlazeni)
+                        music.update(cfg.get("hudba"), music_led)
+                    except Exception as e:
+                        log.warning("Hudba: nastavení z náhledu – %s", e)
                 if time.monotonic() - last_state >= STATE_EVERY_S:
                     write_state(data, cooling.state, hist, alpha.state, leds.state, code,
                                 sorted(bad_screens.values()), watcher.state, music.status())

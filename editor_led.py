@@ -12,6 +12,7 @@
 # Zmeny se na ventilatorech projevi po Ulozit. Format config.json se nemeni.
 
 import copy
+import json
 import math
 import os
 import time
@@ -70,6 +71,7 @@ def _dur(s):
 class LedEditor:
     last_tab = "efekt"            # vybrana zalozka (zachova se pri "Vratit ulozene" - okno se postavi znovu)
     case_view = False             # nahled jako bok skrine (prostorove styly hudby)
+    live = False                  # nahled nazivo na ventilatorech (bez ulozeni) - zustane i po "Vratit ulozene"
 
     def __init__(self, parent, app):
         self.app = app
@@ -83,6 +85,9 @@ class LedEditor:
         self._test = tk.StringVar(value="")       # test natoceni: "" / "dole" / "obiha"
         self._test_t0 = self.t0
         self._test_job = None
+        self._live = tk.BooleanVar(value=LedEditor.live)    # nahled nazivo (led_nahled.json)
+        self._live_job, self._live_sent, self._live_t, self._live_since = None, None, 0.0, self.t0
+        self._live_err = None
         self._custom_hosts = []                   # karty s kruhy vlastnich barev LED (Efekt, Zapojeni)
         parent.columnconfigure(0, weight=1)
         parent.columnconfigure(1, weight=0)
@@ -158,6 +163,8 @@ class LedEditor:
         self._show_tab()
         self.refresh()
         self._animate()
+        if self._live.get():                                # nahled nazivo zapnuty uz pred "Vratit ulozene"
+            self._live_beat()
 
     @property
     def lcfg(self):
@@ -184,6 +191,48 @@ class LedEditor:
             self.lcfg["jas"] = int(jv.get())
             val.config(text=f"{int(jv.get())} %")
         V.scale(top, variable=jv, from_=0, to=100, resolution=5, length=170, command=on).grid(row=0, column=3)
+        ttk.Checkbutton(top, text="Náhled naživo – změny se hned ukazují na ventilátorech, grafice i klávesnici "
+                                  "(bez Uložit)", variable=self._live, command=self._live_changed).grid(
+            row=1, column=0, columnspan=5, sticky="w", padx=16, pady=(0, 10))
+        top.bind("<Destroy>", lambda e: led.stop_preview() if self._live.get() else None)
+
+    # nahled nazivo: cele (i neulozene) nastaveni LED pro bezici aplikaci (led_nahled.json) - posle se hned
+    # po kazde zmene (kontrola 5x za s) a obnovuje se kazde 3 s; po zavreni okna aplikace nahled sama
+    # ukonci (led.PREVIEW_TIMEOUT_S) a vrati ulozene nastaveni
+    def _live_changed(self):
+        LedEditor.live = self._live.get()
+        self._live_since, self._live_sent, self._live_err = time.monotonic(), None, None
+        if self._live_job is not None:
+            try:
+                self.preview.after_cancel(self._live_job)
+            except tk.TclError:
+                pass
+            self._live_job = None
+        if self._live.get():
+            self._live_beat()
+        else:
+            led.stop_preview()
+        self.refresh()
+
+    def _live_beat(self):
+        self._live_job = None
+        if not self._live.get():
+            return
+        now = time.monotonic()
+        try:
+            s = json.dumps(self.lcfg, sort_keys=True, ensure_ascii=False)
+        except (TypeError, ValueError):
+            s = None
+        if s is not None and (s != self._live_sent or now - self._live_t >= 3.0):
+            try:
+                led.request_preview(self.lcfg)
+                self._live_sent, self._live_t, self._live_err = s, now, None
+            except OSError as e:
+                self._live_err = str(e)
+        try:
+            self._live_job = self.preview.after(200, self._live_beat)
+        except tk.TclError:
+            pass
 
     def _show_tab(self):
         key = self._tab.get()
@@ -227,7 +276,8 @@ class LedEditor:
             anchor="w", padx=16, pady=(2, 0))
         ttk.Label(pv, style="Small.TLabel", text="Náhled počítá efekt stejně jako aplikace, včetně jasu, a ukazuje, "
                                                  "jak má vypadat na srovnaných ventilátorech (spodek dole). "
-                                                 "Na ventilátorech se změna projeví po Uložit.",
+                                                 "Na ventilátorech se změna projeví po Uložit, se zapnutým "
+                                                 "„Náhled naživo“ (nahoře) hned.",
                   wraplength=PREVIEW_W).pack(anchor="w", padx=16, pady=(4, 14))
 
     # -------------------------------------------------------------- efekty
@@ -1727,6 +1777,16 @@ class LedEditor:
             text, color = "Řízení LED vypnuto – ventilátory mají vlastní barvy LED.", V.MUTED
         else:
             text, color = "Stav LED uvidíš, až poběží aplikace (nová verze).", V.MUTED
+        if self._live.get():
+            if self._live_err:
+                text, color = f"Náhled naživo nejde poslat: {self._live_err}", V.ERR
+            elif not self.app.running:
+                text, color = "Aplikace neběží – náhled naživo uvidíš jen tady v okně.", V.WARN
+            elif st.get("nahled"):
+                text += " · náhled naživo (neuloženo – po vypnutí náhledu nebo zavření okna se vrátí uložené)"
+            elif time.monotonic() - self._live_since > 4:
+                text, color = ("Náhled naživo se na ventilátorech neukazuje – aplikace na pozadí má starší kód, "
+                               "restartuj ji (vlevo dole).", V.WARN)
         self.status.config(text=text, foreground=color)
         self._test_show()
         self._music_refresh()

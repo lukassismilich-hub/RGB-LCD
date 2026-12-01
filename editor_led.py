@@ -1105,6 +1105,20 @@ class LedEditor:
             tip = (tip + " " if tip else "") + ("Kopák = hlavní barva, virbl = doplňková, hi-hat = třetí barva "
                                                 "(světlejší). Rytmický vzorec: kruh je jeden takt, ručička ukazuje "
                                                 "dobu, údery na kruhu vydrží dva takty.")
+        tips = {"suda_licha": "Liché LED svítí s kopákem (hlavní barva), sudé s virblem (doplňková), hi-hat "
+                              "krátce rozsvítí obě.",
+                "ozvena": "Úder rozsvítí ventilátor vpředu a ozvěny po osminových notách podle tempa doběhnou "
+                          "slábnoucí skříní dozadu (každá další barvou palety).",
+                "prevody": "Přední ventilátor se otočí za jednu dobu, F140 za půl taktu, zadní za celý takt "
+                           "(sousední proti sobě); na první době taktu se srovnají a bliknou. Grafika bliká na "
+                           "doby. Nezaměňovat s volbou „Ozubená kola“ na záložce Synchronizace.",
+                "pingpong": "Míček letí přes F140 na stropu mezi předním a zadním ventilátorem a na druhou stranu "
+                            "dorazí právě s dalším úderem; odpal blikne barvou nástroje (kopák hlavní, virbl "
+                            "doplňková).",
+                "pretahovana_hudba": "Basy (hlavní barva) tlačí hranici zepředu dozadu, výšky (doplňková) zezadu "
+                                     "dopředu; kopák ji postrčí dozadu, hi-hat dopředu."}
+        if not alt.get() and mc.get("styl") in tips:
+            tip = (tip + " " if tip else "") + tips[mc["styl"]]
         rot = int(mc.get("otoceni", 0)) % 360
         if rot:
             tip = (tip + " " if tip else "") + f"Otočení svislých stylů {rot}° (záložka Zapojení)."
@@ -1201,7 +1215,13 @@ class LedEditor:
                     "10 = za 1 min). Každá nová skladba začíná znovu od svých barev, pauza se nepočítá. Platí pro "
                     "všechny styly i náhodné střídání a pro hudební efekty klávesnice s barvami „jako ventilátory“ "
                     "(ty pak svůj posun nepoužijí). V náhledu se simulovanou hudbou začíná znovu každých 8 s.",
-             pady=(0, 16))
+             pady=(0, 6))
+        hv = tk.BooleanVar(value=bool(mc.get("predani_barev", True)))
+        ttk.Checkbutton(d, text="Předání barev při změně skladby", variable=hv,
+                        command=lambda: mc.__setitem__("predani_barev", hv.get())).grid(
+            row=13, column=0, columnspan=3, sticky="w", padx=20, pady=(2, 0))
+        note(d, 14, "Nová skladba (nebo nové barvy obalu, které Spotify pošle později) setře poslední obraz staré "
+                    "skladby pruhem ve svých barvách zepředu dozadu skříní. V náhledu každých 8 s.", pady=(0, 16))
         self._music_refresh()
 
     def _music_palette(self):

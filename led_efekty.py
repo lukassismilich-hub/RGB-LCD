@@ -12,6 +12,7 @@ import collections
 import colorsys
 import math
 import random
+import time
 import zlib
 
 FPS = 30
@@ -396,6 +397,7 @@ def music_snap_hue(snap, turns):
     if snap is None or d < 1e-5 or d > 1 - 1e-5:
         return snap
     out = dict(snap)
+    out.setdefault("paleta0", snap.get("paleta"))     # puvodni barvy skladby (predani barev pozna zmenu skladby)
     if snap.get("paleta"):
         out["paleta"] = ["#%02x%02x%02x" % tuple(int(round(x)) for x in c)
                          for c in hue_rotate([hex_rgb(h) for h in snap["paleta"]], d)]
@@ -1236,6 +1238,7 @@ class Engine:
             out = self._music(eff, snap, key, n, pos, delay, dt, slot)
         if not snap.get("quiet"):
             out = self._dynamics(eff, snap, key, styl, delay, dt, out)
+        out = self._handoff(eff, snap, key, n, pos, dt, pts, out)
         if not eff.get("drop_zablesk", True):
             return out
         # duraz na drop: bily zablesk, ktery probehne skrini zepredu dozadu
@@ -1251,6 +1254,43 @@ class Engine:
             k = math.exp(-a / 0.3) * 255.0 * self._jas(eff)
             out = [tuple(max(c[j], k) for j in range(3)) for c in out]
         return out
+
+    def _handoff(self, eff, snap, key, n, pos, dt, pts, out):
+        """Predani barev pri zmene skladby (nebo jejich barev): posledni snimek stare skladby zustane a
+        zepredu dozadu ho skrini setre pruh v barvach nove skladby, za nim uz hraje nova."""
+        sig = (int(snap.get("track_n", 0)), tuple(snap.get("paleta0") or snap.get("paleta") or ()))
+        now = time.monotonic()
+        st = self.state.get(("hudba_predani", key))
+        if st is None or now - st["at"] > 0.5:            # hudba se prave rozjela (prolnuti resi "mix")
+            st = self.state[("hudba_predani", key)] = {"sig": sig, "t": 99.0, "old": None, "last": out, "at": now}
+        st["at"] = now
+        if sig != st["sig"]:
+            st["sig"] = sig
+            if eff.get("predani_barev", True) and len(st["last"]) == n:
+                st["old"], st["t"] = st["last"], 0.0      # i uprostred predani: setre se to, co je videt
+        else:
+            st["t"] += dt
+        if st["old"] is None or st["t"] >= HANDOFF_S or len(st["old"]) != n:     # (pocet LED se zmenil)
+            st["old"] = None
+            st["last"] = out
+            return out
+        xs = [p[0] for p in pts] if pts and len(pts) == n else [max(0.0, min(1.0, pos))] * n
+        cols = [hex_rgb(c) for c in (snap.get("paleta") or [])] or [hex_rgb(c) for c in DEFAULT_PALETTE[:3]]
+        w = HANDOFF_BAND
+        edge = -w + (1 + 2 * w) * st["t"] / HANDOFF_S     # predni hrana pruhu
+        jas = self._jas(eff)
+        res = []
+        for i in range(n):
+            a = (edge - xs[i]) / w                        # 0 = hrana prave dorazila, 1 = pruh prosel
+            if a >= 1:
+                res.append(out[i])
+            elif a < 0:
+                res.append(_scale(st["old"][i], 0.85))
+            else:
+                band = _scale(_mix(_cyclic(cols, xs[i] * 1.5 + st["t"]), (255.0, 255.0, 255.0), 0.3), jas)
+                res.append(_mix(band, out[i], _smooth(a)))
+        st["last"] = res
+        return res
 
     @staticmethod
     def _jas(eff):
@@ -1641,6 +1681,77 @@ class Engine:
                     out = [(white if rr.random() < 0.25 else black) if rr.random() < 0.5 else base[i] for i in range(n)]
                 else:                                     # negativ
                     out = [tuple(255.0 - v for v in c) for c in base]
+        elif styl == "suda_licha":                       # liche LED (1, 3, 5...) kopak, sude virbl, hi-hat obe
+            st = self.state.setdefault(("hudba_sl", key), [0.0, 0.0, 0.0])
+            st[0] *= math.exp(-dt / 0.16)
+            st[1] *= math.exp(-dt / 0.13)
+            st[2] *= math.exp(-dt / 0.06)
+            split = "kicks" in snap                       # analyza rozlisuje kopak / virbl / hi-hat
+            for _bid, s in (self._new_beats(key, snap, lag, field="kicks", tag="hudba_sl_k") if split else new):
+                st[0] = max(st[0], s)
+            for _bid, s in self._new_beats(key, snap, lag, field="snares" if split else "beats_hi", tag="hudba_sl_s"):
+                st[1] = max(st[1], s)
+            if split:
+                for _bid, s in self._new_beats(key, snap, lag, field="hats", tag="hudba_sl_h"):
+                    st[2] = max(st[2], 0.5 * s)
+            hat = _scale(_mix(cols[(d + 2) % k], white, 0.6), st[2])
+            kick = _scale(main, max(0.04 + 0.1 * bass, st[0]))
+            snare = _scale(acc, max(0.04, st[1]))
+            if n == 1:
+                out = [tuple(max(kick[j], snare[j], hat[j]) for j in range(3))]
+            else:
+                out = [tuple(max((kick if i % 2 == 0 else snare)[j], hat[j]) for j in range(3)) for i in range(n)]
+        elif styl == "ozvena":                           # uder na prvnim ventilatoru, ozveny po osminach na dalsich
+            idx, _cnt = slot or (0, 1)
+            bpm = float(snap.get("bpm") or 0.0) or 120.0
+            step = 30.0 / max(60.0, min(200.0, bpm))      # osmina noty
+            st = self.state.setdefault(("hudba_ozvena", key), [])
+            for bid, s in self._new_beats(key, snap, 0.0, tag="hudba_ozvena_n"):
+                st.append([0.0, s, bid])
+            for ev in st:
+                ev[0] += dt
+            st[:] = [ev for ev in st if ev[0] < idx * step + 0.8][-12:]
+            v, ci = 0.0, 0
+            for age, s, bid in st:
+                a = age - idx * step
+                if a >= 0:
+                    kk = s * ECHO_DECAY ** idx * math.exp(-a / 0.12)
+                    if kk > v:
+                        v, ci = kk, bid + idx             # kazda ozvena dalsi barvou palety
+            c = _mix(cols[ci % k], white, 0.3 * v ** 3 if idx == 0 else 0.0)
+            out = [tuple(max(main[j] * 0.03, c[j] * v) for j in range(3))] * n
+        elif styl == "prevody":                          # kazdy ventilator se toci jinou rychlosti, na 1. dobe se srovnaji
+            idx, _cnt = slot or (0, 1)
+            div = PREVODY_DIV[min(len(PREVODY_DIV) - 1, idx)]          # dob na otacku
+            bpm, grid = float(snap.get("bpm") or 0.0), float(snap.get("grid", 0.0))
+            if bpm and grid >= 0.3:
+                period = 60.0 / bpm
+                beat = (int(snap.get("bar", 0)) % 4) + float(snap.get("beat_ph", 0.0))    # 0..4 v taktu
+            else:                                         # bez tempa: vlastni takt 120 BPM
+                period = 0.5
+                st0 = self.state.setdefault(("hudba_prevody_t", key), [0.0])
+                st0[0] = (st0[0] + dt / period) % 4.0
+                beat = st0[0]
+            sync = math.exp(-(beat % div) * period / 0.12)          # konec otacky (na 1. dobe taktu vsechny)
+            down = math.exp(-beat * period / 0.15)                  # prvni doba taktu
+            kk = min(1.0, 0.3 + 0.7 * max(bass, fl))
+            if n == 1:
+                c = cols[int(beat) % k]
+                out = [_mix(_scale(c, max(0.08, math.exp(-(beat % 1.0) * period / 0.15))), white, 0.5 * down)]
+            else:
+                teeth = max(1, round(n / 4))
+                rot = (beat / div) % 1.0 * (1 if idx % 2 == 0 else -1)     # sousedni kola proti sobe
+                out = []
+                for i in range(n):
+                    u = (_ring_u(i, n) + rot) % 1.0
+                    tooth = int(u * teeth) % teeth
+                    f = (u * teeth) % 1.0
+                    lit = min(_smooth(f / 0.15), _smooth((0.6 - f) / 0.15))      # zub s mekkymi hranami
+                    c = cols[(tooth + idx) % k]
+                    if tooth == 0:                        # prvni zub svetlejsi - je videt otacka
+                        c = _mix(c, white, 0.35)
+                    c = _scale(c, max(0.03, lit * kk))
+                    out.append(_mix(c, white, 0.45 * sync * lit))
         else:                                             # "pulz": basy = jas, uder = zablesk vlnou, vysky = jiskry
             kk = min(1.0, 0.10 - 0.04 * e + (0.55 + 0.2 * e) * bass + (0.6 + 0.4 * e) * fl)
             out = []
@@ -1825,6 +1936,53 @@ class Engine:
                 top_ = _mix(grid[r0][c0], grid[r0][c0 + 1], ax)
                 bot = _mix(grid[r0 + 1][c0], grid[r0 + 1][c0 + 1], ax)
                 out.append(_scale(_mix(top_, bot, ay), kk))
+        elif styl == "pingpong":                          # micek leti pres strop mezi prednim a zadnim ventilatorem
+            last = min(beats, key=lambda b: b[0]) if beats else None
+            bpm = float(snap.get("bpm") or 0.0)
+            period = 60.0 / bpm if bpm else 0.5
+            if last:
+                age, s, bid = last
+                nxt = snap.get("next_in")                 # dalsi uder: micek dorazi na druhou stranu prave s nim
+                span = age + float(nxt) if nxt is not None and float(nxt) > 0.02 else period
+                p = min(1.0, age / max(0.15, min(2.0, span)))
+                side = bid % 2                            # 0 = odpal zepredu, 1 = zezadu (stridave)
+                kick = any(abs(kb[0] - age) < 0.04 for kb in snap.get("kicks", ()) if len(kb) > 2)
+            else:
+                age, s, bid, p, side, kick = 9.0, 0.0, 0, 1.0, 1, True
+            (x0, y0), (x1, y1) = PINGPONG_ENDS
+            hx = x0 if side == 0 else x1                  # kde se odpalovalo
+            hit = (main if kick or "kicks" not in snap else acc)       # kopak = hlavni barva, virbl = doplnkova
+            ball_c = _mix(cols[bid % k], white, 0.45)
+
+            def ball(q):                                  # poloha micku: oblouk pres F140 na stropu
+                q = q if side == 0 else 1 - q
+                return x0 + (x1 - x0) * q, y0 + (y1 - y0) * q - PINGPONG_ARC * math.sin(math.pi * q)
+            trail = [(ball(p), 1.0)] + [(ball(max(0.0, p - j * 0.09)), 0.55 ** j) for j in (1, 2, 3) if p > j * 0.09]
+            for x, y in pts:
+                c = _scale(main, 0.03 + 0.2 * fl * max(0.0, y - 0.5) * 2)
+                for (bx, by), w in trail:
+                    c = add(c, ball_c, w * math.exp(-(dist(x, y, bx, by) / 0.17) ** 2))
+                c = add(c, hit, s * math.exp(-age / 0.18) * math.exp(-((x - hx) * CASE_ASPECT / 0.22) ** 2))
+                out.append(c)
+        elif styl == "pretahovana_hudba":                 # basy tlaci zepredu, vysky zezadu - hranice se posouva
+            raw = list(snap.get("bands") or [0.0] * 16)
+            lo, hi = sum(raw[0:4]) / 4.0, sum(raw[9:16]) / 7.0
+
+            def env(field, tau):
+                return max([b[1] * math.exp(-b[0] / tau) for b in snap.get(field, ()) if len(b) > 2] + [0.0])
+            kick, hat = env("kicks", 0.16), env("hats", 0.08)
+            st = self.state.setdefault(("prostor_pretah", key), [0.5])
+            r = 0.5 if lo + hi < 0.05 else lo / (lo + hi)
+            target = max(0.06, min(0.94, 0.5 + (r - 0.5) * 2.2 + 0.12 * kick - 0.08 * hat))
+            st[0] += (target - st[0]) * min(1.0, dt / 0.12)
+            b = st[0]
+            high = float(snap.get("high", 0.0))
+            cb = _scale(main, 0.15 + 0.85 * max(bass, kick))
+            ch = _scale(acc, 0.15 + 0.85 * max(high, hat))
+            for x, y in pts:
+                c = _mix(cb, ch, _smooth((x - b) / 0.12 + 0.5))   # pred hranici basy, za ni vysky
+                c = add(c, _mix(acc, white, 0.6), 0.6 * max(0.0, 1 - abs(x - b) / 0.07) * (0.3 + 0.7 * fl))
+                out.append(c)
         else:                                             # "plazma_skrin": plazma pres celou skrin, pulzuje s basy
             kk = 0.2 + 0.8 * max(bass, fl)
             for x, y in pts:
@@ -1896,9 +2054,21 @@ MUSIC_STYLES = {
     "bici_skrin": "bicí po skříni",
     "reflektory_rytmus": "reflektory do rytmu",
     "obal_skrin": "obal alba ve skříni",
+    "suda_licha": "sudá / lichá",
+    "ozvena": "ozvěna do tempa",
+    "prevody": "převody do taktu",
+    "pingpong": "ping-pong přes skříň",
+    "pretahovana_hudba": "přetahovaná basů a výšek",
 }
 SPATIAL = ("hladina_skrin", "fontana", "razova_vlna", "proudeni", "spektrum_vyska", "stereo", "dest",
-           "ohnostroj_skrin", "plazma_skrin", "bici_skrin", "reflektory_rytmus", "obal_skrin")
+           "ohnostroj_skrin", "plazma_skrin", "bici_skrin", "reflektory_rytmus", "obal_skrin", "pingpong",
+           "pretahovana_hudba")
+ECHO_DECAY = 0.72            # ozvena do tempa: o kolik slabne kazda dalsi ozvena (dalsi ventilator)
+PREVODY_DIV = (1, 2, 2, 4, 4)   # prevody do taktu: dob na otacku podle poradi ve skrini (predek ... zadek, grafika)
+PINGPONG_ENDS = ((0.08, 0.36), (0.90, 0.36))   # ping-pong: stred predniho a zadniho ventilatoru (led.CASE_LAYOUT)
+PINGPONG_ARC = 0.30          # ... a jak vysoko micek vyleti (k F140 na strope, y 0,10)
+HANDOFF_S = 0.9              # predani barev pri zmene skladby: za jak dlouho pruh projede skrini
+HANDOFF_BAND = 0.18          # ... a jak je siroky (podil skrine)
 CASE_ASPECT = 1.7            # skrin je asi 1,7x sirsi (predek - zadek) nez vyssi - vzdalenosti v prostoru
 CASE_SOURCE = (0.58, 0.80)   # grafika (zdroj fontany a razove vlny) - jako led.CASE_LAYOUT["grafika"]
 MUSIC_WAVE_S = 0.25          # za jak dlouho uder probehne celou skrini (pri vlne)
@@ -1910,7 +2080,7 @@ ANTICIPATE_S = 0.09          # nadech pred uderem: jak dlouho pred nim svetla tm
 ANTICIPATE_DEPTH = 0.45      # ... a o kolik
 # styly, kde uder dela zablesk (u spektra, hladiny apod. by nadech jen rusil)
 ANTICIPATE = ("pulz", "zablesky", "stridani", "rotace", "michani", "skakani", "bici", "ton", "stereo",
-              "plazma_skrin")
+              "plazma_skrin", "suda_licha")
 _style_seq = {}              # (vyber stylu) -> [styl pro skladbu 0, 1, 2...] - nahodne bez opakovani
 
 

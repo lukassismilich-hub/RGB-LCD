@@ -83,7 +83,8 @@ MUSIC_DEFAULT = {"zapnuto": True, "styl": "pulz", "stridat": False, "styly_strid
                  "predjimani": True,                   # nadech: tesne pred uderem svetla ztmavnou
                  "barvy": "obal", "citlivost_barev": 7, "doplnit_barvy": True, "paleta": ["#ff2a6d", "#7b2cff", "#05d9e8"],
                  "zpozdeni_ms": 180, "navrat_s": 3, "otoceni": 0,
-                 "posun_barev": 0}                     # 0-10: barvy skladby se posouvaji, s kazdou skladbou od zacatku
+                 "posun_barev": 0,                     # 0-10: barvy skladby se posouvaji, s kazdou skladbou od zacatku
+                 "predani_barev": True}                # nova skladba: jeji barvy setrou starou skrini zepredu dozadu
 MAX_REPEATS = 999
 MAX_FADE_S = 5.0
 

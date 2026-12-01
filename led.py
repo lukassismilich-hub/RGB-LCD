@@ -696,12 +696,16 @@ def read_test():
 
 # ----------------------------------------------------------------- nahled z okna (bez ulozeni)
 
-def request_preview(lcfg):
+def request_preview(lcfg, pl_start=None):
     """Nahled nazivo: bezici aplikace pouzije toto (i neulozene) nastaveni LED misto ulozeneho.
-    Okno ho obnovuje, jinak po PREVIEW_TIMEOUT_S skonci."""
+    pl_start = cas (time.time) zacatku playlistu v nahledu okna - ventilatory pak hraji playlist
+    synchronne s oknem a zmena polozky ho nevraci na zacatek. Okno ho obnovuje, jinak po PREVIEW_TIMEOUT_S skonci."""
+    req = {"do": time.time() + PREVIEW_TIMEOUT_S, "led": lcfg}
+    if pl_start is not None:
+        req["playlist_od"] = float(pl_start)
     tmp = PREVIEW_FILE + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
-        json.dump({"do": time.time() + PREVIEW_TIMEOUT_S, "led": lcfg}, f)
+        json.dump(req, f)
     os.replace(tmp, PREVIEW_FILE)
 
 
@@ -718,12 +722,17 @@ class PreviewReader:
 
     def __init__(self):
         self.key, self.cfg, self.until = None, None, 0.0
+        self.pl_start = None                 # zacatek playlistu v nahledu okna (time.time), nebo None
+
+    def playlist_t(self):
+        """Cas playlistu podle okna (s od zacatku), nebo None = vlakno pocita svuj."""
+        return None if self.pl_start is None else max(0.0, time.time() - self.pl_start)
 
     def read(self):
         try:
             st = os.stat(PREVIEW_FILE)
         except OSError:
-            self.key, self.cfg = None, None
+            self.key, self.cfg, self.pl_start = None, None, None
             return None
         key = (st.st_mtime_ns, st.st_size)
         if key != self.key:
@@ -731,14 +740,16 @@ class PreviewReader:
                 with open(PREVIEW_FILE, encoding="utf-8") as f:
                     req = json.load(f)
                 new, until = req["led"], float(req["do"])
+                pl_start = req.get("playlist_od")
+                pl_start = None if pl_start is None else float(pl_start)
                 if not isinstance(new, dict):
                     raise ValueError("led")
             except OSError:                                    # okno zrovna zapisuje - priste znovu
                 return self.cfg if time.time() < self.until else None
             except (ValueError, TypeError, KeyError):          # poskozeny soubor: nahled neplati
-                self.key, self.cfg = key, None
+                self.key, self.cfg, self.pl_start = key, None, None
                 return None
-            self.key, self.until = key, until
+            self.key, self.until, self.pl_start = key, until, pl_start
             if new != self.cfg:
                 self.cfg = new
         if self.cfg is not None and time.time() < self.until:
@@ -1337,7 +1348,10 @@ class LedWorker(threading.Thread):
                             kb_snap = None
                 lcd_on = self.music is not None and self.music.lcd_active() is not None
                 kb_over = self.gkeys.leds(base_cfg, now, lcd_on) if extra_on(lcfg, "klavesnice") else None
-                frame = render(engine, lcfg, now - t0, data, min(dt, 0.2), music=snap, kb_music=kb_snap,
+                t_fx = now - t0
+                if pv is not None and preview.pl_start is not None and playlist_items(lcfg):
+                    t_fx = preview.playlist_t()          # nahled: playlist synchronne s oknem (ne od zacatku)
+                frame = render(engine, lcfg, t_fx, data, min(dt, 0.2), music=snap, kb_music=kb_snap,
                                kb_over=kb_over, kb_top=kb_top, kb_idle=kb_idle)
                 if test_fr is not None:                  # test natoceni: jen jedna LED na ventilatoru, grafika tma
                     frame = {k: (v if k == "klavesnice" else test_fr.get(k, v)) for k, v in frame.items()}
@@ -1352,7 +1366,7 @@ class LedWorker(threading.Thread):
                     st["test"] = test_mode
                 if preview_on:
                     st["nahled"] = True
-                pl = playlist_at(lcfg, now - t0)
+                pl = playlist_at(lcfg, t_fx)
                 if pl:                                   # co prave hraje (okno nastaveni)
                     st["playlist"] = {"i": pl["i"], "pocet": pl["pocet"], "typ": pl["eff"].get("typ"),
                                       "zbyva": round(pl["zbyva"])}

@@ -88,6 +88,7 @@ class LedEditor:
         self._live = tk.BooleanVar(value=LedEditor.live)    # nahled nazivo (led_nahled.json)
         self._live_job, self._live_sent, self._live_t, self._live_since = None, None, 0.0, self.t0
         self._live_err = None
+        self._live_pl = (None, None)              # (_pl_t0, odpovidajici time.time) - cas playlistu pro aplikaci
         self._custom_hosts = []                   # karty s kruhy vlastnich barev LED (Efekt, Zapojeni)
         parent.columnconfigure(0, weight=1)
         parent.columnconfigure(1, weight=0)
@@ -209,9 +210,13 @@ class LedEditor:
                 pass
             self._live_job = None
         if self._live.get():
+            if led.playlist_items(self.lcfg) and self._pl_view != "polozka":   # playlist: hned upravovany efekt
+                self._pl_view, self._pl_t0 = "polozka", time.monotonic()
             self._live_beat()
         else:
             led.stop_preview()
+        if led.playlist_items(self.lcfg):                   # poznamka u nahledu playlistu
+            self._build_effects()
         self.refresh()
 
     def _live_beat(self):
@@ -219,13 +224,22 @@ class LedEditor:
         if not self._live.get():
             return
         now = time.monotonic()
+        lc, pl_start = self.lcfg, None
+        items = led.playlist_items(lc)
+        if items:                                           # playlist: ventilatory jako nahled v okne
+            if self._pl_view == "polozka":                  # jen vybrany efekt (ten, ktery se upravuje)
+                sel = max(0, min(self._pl_sel, len(items) - 1))
+                lc = dict(lc, playlist=dict(lc["playlist"], polozky=[items[sel]]))
+            if self._live_pl[0] != self._pl_t0:             # stejny cas jako nahled v okne (prepocet jednou)
+                self._live_pl = (self._pl_t0, time.time() - (now - self._pl_t0))
+            pl_start = self._live_pl[1]
         try:
-            s = json.dumps(self.lcfg, sort_keys=True, ensure_ascii=False)
+            s = json.dumps([lc, pl_start], sort_keys=True, ensure_ascii=False)
         except (TypeError, ValueError):
             s = None
         if s is not None and (s != self._live_sent or now - self._live_t >= 3.0):
             try:
-                led.request_preview(self.lcfg)
+                led.request_preview(lc, pl_start)
                 self._live_sent, self._live_t, self._live_err = s, now, None
             except OSError as e:
                 self._live_err = str(e)
@@ -453,6 +467,11 @@ class LedEditor:
                     command=on_view).pack(side="left")
         ttk.Button(vf, text="⟲ Od začátku", command=lambda: setattr(self, "_pl_t0", time.monotonic())).pack(
             side="left", padx=(8, 0))
+        if self._live.get():
+            ttk.Label(of, style="Small.TLabel", wraplength=440, justify="left", text=(
+                "Náhled naživo: ventilátory ukazují totéž co náhled v okně – „jen vybraný efekt“ = efekt, "
+                "který právě upravuješ, „celý playlist“ = playlist ve stejném čase jako v okně.")).grid(
+                row=2, column=0, columnspan=4, sticky="w", pady=(2, 0))
         ttk.Separator(pf).grid(row=3, column=0, columnspan=2, sticky="ew", pady=12)
         ef = ttk.Frame(pf)
         ef.grid(row=4, column=0, columnspan=2, sticky="nsew")

@@ -1194,6 +1194,14 @@ class LedEditor:
                 cols[:] = fx.preset_colors(pid, 2, 5)
                 self._build_music()
             self._preset_box(d, preset).grid(row=4, column=1, columnspan=2, sticky="w", pady=(0, 16))
+        ttk.Separator(d).grid(row=10, column=0, columnspan=3, sticky="ew", padx=20, pady=(0, 8))
+        slider(d, 11, "Posun barev", "posun_barev", 0, fx.MAX_HUE_DRIFT, 1,
+               lambda x: "vypnuto" if not x else f"{fx.HUE_DRIFT_S / x / 60:.0f} min / kruh")
+        note(d, 12, "Barvy skladby se během hraní pomalu posouvají po barevném kruhu (1 = celý kruh za 10 min, "
+                    "10 = za 1 min). Každá nová skladba začíná znovu od svých barev, pauza se nepočítá. Platí pro "
+                    "všechny styly i náhodné střídání a pro hudební efekty klávesnice s barvami „jako ventilátory“ "
+                    "(ty pak svůj posun nepoužijí). V náhledu se simulovanou hudbou začíná znovu každých 8 s.",
+             pady=(0, 16))
         self._music_refresh()
 
     def _music_palette(self):
@@ -1661,8 +1669,11 @@ class LedEditor:
                     info = dict(info, i=sel, pocet=len(items))
             self._pl_update(info["i"] if info and self._pl_view == "vse" else None)
             snap = None
+            # posun barev hudby: simulovana "skladba" trva 8 s, kazda zacina od svych barev
+            m_hue = fx.music_hue_turns(lc.get("hudba"), (now - self.t0) % 8.0)
             if self._music_demo.get() and (lc.get("hudba") or {}).get("zapnuto"):   # simulovana hudba
-                snap = fx.music_demo(now - self.t0, self._music_palette(), track_n=int((now - self.t0) // 8))
+                snap = fx.music_snap_hue(fx.music_demo(now - self.t0, self._music_palette(),
+                                                       track_n=int((now - self.t0) // 8)), m_hue)
                 info = None
             if self._test.get():                                # test natoceni: jen jedna LED
                 frame = led.test_frame(lc, {"rezim": self._test.get()}, now - self._test_t0, orient=False)
@@ -1672,7 +1683,8 @@ class LedEditor:
             else:
                 kb_music = None                                 # hudebni efekt klavesnice: simulovana hudba
                 if led.kb_music_on(lc):
-                    kb_music = fx.music_demo(now - self.t0, self._music_palette())    # barvy jako ventilatory
+                    kb_music = fx.music_snap_hue(fx.music_demo(now - self.t0, self._music_palette()),
+                                                 m_hue)                 # barvy i posun jako ventilatory
                     kb_music["citlivost"] = (lc.get("hudba") or {}).get("citlivost", 5)
                 kb_over = gs.leds(self.lcfg) if led.extra_on(lc, "klavesnice") else None   # osvetleni G
                 kb_top = kbd.preview_top(now) if kbd is not None else None             # ukazka hlasitosti

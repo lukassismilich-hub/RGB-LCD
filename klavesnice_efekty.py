@@ -694,6 +694,8 @@ class Engine:
         fn = getattr(self, "_" + typ, None) if typ in EFFECTS else None
         cols = fn(eff, self.clock, dt, data, music) if fn else [(0.0, 0.0, 0.0)] * self.g.n
         hd = fx.hue_drift(eff)
+        if self.fan_colors(eff, music):              # barvy hudby jako ventilatory: i jejich posun (uz v palete)
+            hd = 0
         if hd and typ != "vlastni":                  # pomaly posun barev
             cols = fx.hue_rotate(cols, self.clock * hd / fx.HUE_DRIFT_S)
         return [(max(0.0, min(255.0, c[0])), max(0.0, min(255.0, c[1])), max(0.0, min(255.0, c[2])))
@@ -713,6 +715,13 @@ class Engine:
 
     def _pal(self, eff):
         return [hex_rgb(c) for c in palette(eff)] or [(255, 255, 255)]
+
+    @staticmethod
+    def fan_colors(eff, music):
+        """Bere efekt barvy hudby jako ventilatory (paleta skladby i s posunem barev hudby)?"""
+        typ = eff.get("typ")
+        return (typ in EFFECTS and "barvy_hudba" in EFFECTS[typ][2] and get(eff, "barvy_hudba") == "obal"
+                and bool(music) and bool(music.get("paleta")))
 
     def _music_pal(self, eff, music):
         """Barvy hudby jako u ventilatoru (z obalu / vlastni paleta vizualizeru - hudba.music_palette),

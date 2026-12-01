@@ -1171,7 +1171,19 @@ class Music:
             if tr.get("obal_mini_id") != tr.get("obal_id"):
                 tr["obal_mini"], tr["obal_mini_id"] = cover_grid(tr["obal"]), tr.get("obal_id")
             snap["obal"] = tr["obal_mini"]
-        return snap
+        return fx.music_snap_hue(snap, fx.music_hue_turns(c, self.track_play_s()))   # posun barev skladby
+
+    def track_play_s(self):
+        """Kolik sekund prave hrajici skladba hraje (pauza se nepocita, nova skladba = od nuly) - posun barev
+        hudby zacina u kazde skladby od jejich barev. Vola jen vlakno LED (snimky ventilatoru a klavesnice)."""
+        tr, now = self.player.track, time.monotonic()
+        if tr is None:
+            return 0.0
+        last = tr.get("hrano_t")
+        if last is not None and self.player.playing:
+            tr["hrano_s"] = tr.get("hrano_s", 0.0) + min(1.0, max(0.0, now - last))
+        tr["hrano_t"] = now
+        return tr.get("hrano_s", 0.0)
 
     def kb_snapshot(self):
         """Snimek zvuku pro hudebni efekty klavesnice (nezavisle na vizualizeru ventilatoru,
@@ -1186,7 +1198,7 @@ class Music:
         snap["citlivost"] = _num(self.led_cfg.get("citlivost"), 5, 1, 10)   # s ni analyza hleda udery
         tr = self.player.track
         snap["paleta"] = music_palette(self.led_cfg, tr)                 # stejne barvy jako ventilatory
-        return snap
+        return fx.music_snap_hue(snap, fx.music_hue_turns(self.led_cfg, self.track_play_s()))   # i stejny posun
 
     # --- stav pro okno nastaveni
 

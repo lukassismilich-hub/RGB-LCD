@@ -862,8 +862,8 @@ class KeyboardEditor:
             self._label(f, row, "Barvy z")
             hv = tk.StringVar(value=kbfx.get(eff, "barvy_hudba"))
             V.segmented(f, hv, [("obal", "hudby (jako ventilátory)"), ("vlastni", "výběru výše")],
-                        command=lambda: eff.__setitem__("barvy_hudba", hv.get())).grid(row=row, column=1, sticky="w",
-                                                                                       pady=4)
+                        command=lambda: (eff.__setitem__("barvy_hudba", hv.get()), self._rebuild())).grid(
+                row=row, column=1, sticky="w", pady=4)
             row += 1
         if "pozadi" in names:
             self._label(f, row, "Pozadí")
@@ -972,7 +972,11 @@ class KeyboardEditor:
             row = self._paint(f, eff, row)
         if typ != "vlastni":                                 # barvy se pomalu posouvaji po barevnem kruhu
             self._slider(f, row, "Posun barev", eff, "posun_barev", 0, 10)
-            ttk.Label(f, style="Small.TLabel", text="0 = bez posunu, 1 = celý barevný kruh za 10 min, 10 = za 1 min").grid(
+            text = "0 = bez posunu, 1 = celý barevný kruh za 10 min, 10 = za 1 min"
+            if "barvy_hudba" in names and kbfx.get(eff, "barvy_hudba") == "obal":
+                text += (". Když hraje Spotify, platí posun barev ventilátorů (LED → Hudba → Barvy) – klávesnice "
+                         "přebírá barvy skladby i jejich posun; tenhle jen bez hudby.")
+            ttk.Label(f, style="Small.TLabel", text=text, wraplength=WRAP - 160, justify="left").grid(
                 row=row + 1, column=1, sticky="w")
             row += 2
         if typ in COLOR_NOTE:

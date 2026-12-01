@@ -283,7 +283,7 @@ def hue_drift(eff):
     """Pomaly posun barev 0..MAX_HUE_DRIFT (0 = vypnuto)."""
     try:
         return max(0, min(MAX_HUE_DRIFT, int(eff.get("posun_barev", 0))))
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return 0
 
 
@@ -381,6 +381,33 @@ def hex_rgb(h):
         return (int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16))
     except ValueError:
         return (255, 255, 255)
+
+
+def music_hue_turns(mc, play_s):
+    """Posun barev hudby: o kolik otacek barevneho kruhu je paleta skladby pootocena po play_s sekundach
+    hrani skladby (kazda skladba zacina od svych barev). mc = config["led"]["hudba"] ("posun_barev" 0-10)."""
+    return max(0.0, float(play_s)) * hue_drift(mc or {}) / HUE_DRIFT_S
+
+
+def music_snap_hue(snap, turns):
+    """Snimek hudby s paletou (a obalem alba) pootocenymi o turns otacek - pro ventilatory i klavesnici
+    s barvami "jako ventilatory"; bez posunu vrati snimek beze zmeny."""
+    d = turns % 1.0
+    if snap is None or d < 1e-5 or d > 1 - 1e-5:
+        return snap
+    out = dict(snap)
+    if snap.get("paleta"):
+        out["paleta"] = ["#%02x%02x%02x" % tuple(int(round(x)) for x in c)
+                         for c in hue_rotate([hex_rgb(h) for h in snap["paleta"]], d)]
+    if snap.get("obal"):                         # obal 12x12: otocit jen po zmene o 1/720 otacky (0,5 deg)
+        key = (id(snap["obal"]), round(d * 720))
+        if _COVER_HUE[0] != key:
+            _COVER_HUE[:] = [key, [hue_rotate(row, key[1] / 720.0) for row in snap["obal"]], snap["obal"]]
+        out["obal"] = _COVER_HUE[1]
+    return out
+
+
+_COVER_HUE = [None, None, None]                  # (klic, otoceny obal, puvodni obal - at id nepouzije jiny objekt)
 
 
 def _mix(a, b, t):
